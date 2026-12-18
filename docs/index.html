@@ -16,7 +16,7 @@
     button:hover { filter: brightness(0.96); }
     .hint { font-size: 13px; color: #777; margin: -16px 0 28px; }
     #preview { background: #fff; border: 1px solid #e4e4e9; border-radius: 14px; padding: 16px; overflow: auto; }
-    #preview svg { max-width: 100%; height: auto; display: block; }
+    #preview > svg { max-width: 100%; height: auto; display: block; }
     a { color: #4f46e5; }
 </style>
 </head>
@@ -28,6 +28,7 @@
     <div class="row">
         <button class="primary" id="btnStyleguide">Copy full styleguide</button>
         <button id="btnColors">Copy palette</button>
+        <button id="btnGradients">Copy gradients</button>
         <button id="btnType">Copy type scale</button>
         <button id="btnIcons">Copy icon grid</button>
     </div>
@@ -62,8 +63,13 @@
         { name: 'settings', svg: icon('<circle cx="12" cy="12" r="3"/><path d="M12 1v4m0 14v4M4.2 4.2l2.9 2.9m9.8 9.8 2.9 2.9M1 12h4m14 0h4M4.2 19.8l2.9-2.9m9.8-9.8 2.9-2.9"/>') },
         { name: 'download', svg: icon('<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5"/><path d="M12 15V3"/>') },
     ];
+    const gradients = [
+        { label: 'Dusk', angle: 135, stops: ['#172554', '#4F46E5', '#F9A8D4'] },
+        { label: 'Sunset', angle: 90, stops: ['#F97316', { hex: '#FB7185', offset: .35 }, '#7C3AED'] },
+        { label: 'Lagoon', type: 'radial', stops: ['#CCFBF1', '#06B6D4', '#164E63'] },
+    ];
     const styleguide = {
-        colors, typography, icons,
+        colors, gradients, typography, icons,
         fonts: [{ family: 'Inter', note: 'variable · 9 weights' }, { family: 'Georgia', note: 'serif fallback' }],
         spacing: [{ label: 'xs', px: 4 }, { label: 'sm', px: 8 }, { label: 'md', px: 16 }, { label: 'lg', px: 32 }, { label: 'xl', px: 64 }],
         radius: [4, 8, 16, 9999],
@@ -75,11 +81,11 @@
     };
 
     const preview = document.getElementById('preview');
-    async function run(btn, build, copy, arg) {
-        const { svg } = build(arg);
-        preview.innerHTML = svg;
+    async function run(btn, build, arg) {
+        const board = build(arg);
+        preview.innerHTML = board.svg;
         try {
-            const n = await copy(arg);
+            const n = await K.copySvgToClipboard(board);
             const old = btn.textContent;
             btn.textContent = `Copied ${n} items ✓ — paste in Figma`;
             setTimeout(() => { btn.textContent = old; }, 2200);
@@ -88,10 +94,11 @@
         }
     }
 
-    document.getElementById('btnStyleguide').addEventListener('click', (e) => run(e.target, K.buildStyleguideSvg, K.copyStyleguideToClipboard, styleguide));
-    document.getElementById('btnColors').addEventListener('click', (e) => run(e.target, K.buildColorsSvg, K.copyColorsToClipboard, colors));
-    document.getElementById('btnType').addEventListener('click', (e) => run(e.target, K.buildTypographySvg, K.copyTypographyToClipboard, typography));
-    document.getElementById('btnIcons').addEventListener('click', (e) => run(e.target, K.buildIconsSvg, K.copyIconsToClipboard, icons));
+    document.getElementById('btnStyleguide').addEventListener('click', (e) => run(e.target, K.buildStyleguideSvg, styleguide));
+    document.getElementById('btnColors').addEventListener('click', (e) => run(e.target, K.buildColorsSvg, colors));
+    document.getElementById('btnGradients').addEventListener('click', (e) => run(e.target, K.buildGradientsSvg, gradients));
+    document.getElementById('btnType').addEventListener('click', (e) => run(e.target, K.buildTypographySvg, typography));
+    document.getElementById('btnIcons').addEventListener('click', (e) => run(e.target, K.buildIconsSvg, icons));
 
     // initial preview
     preview.innerHTML = K.buildStyleguideSvg(styleguide).svg;

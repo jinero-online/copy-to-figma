@@ -1,26 +1,30 @@
 {
     "name": "copy-to-figma",
-    "version": "0.1.0",
+    "version": "0.2.0",
     "description": "Copy color palettes, type scales, icon grids and full styleguides into Figma as editable frames — plain clipboard SVG, no plugin required.",
     "type": "module",
-    "main": "dist/copy-to-figma.iife.js",
+    "main": "./dist/copy-to-figma.cjs",
     "module": "src/index.js",
     "exports": {
         ".": {
+            "types": "./src/index.d.ts",
             "import": "./src/index.js",
-            "default": "./dist/copy-to-figma.iife.js"
+            "require": "./dist/copy-to-figma.cjs",
+            "default": "./src/index.js"
         }
     },
     "files": [
         "src",
         "dist",
         "README.md",
-        "LICENSE"
+        "LICENSE",
+        "CHANGELOG.md"
     ],
     "scripts": {
-        "build": "esbuild src/index.js --bundle --format=esm --outfile=dist/copy-to-figma.esm.js && esbuild src/index.js --bundle --format=iife --global-name=CopyToFigma --outfile=dist/copy-to-figma.iife.js && cp dist/copy-to-figma.iife.js docs/copy-to-figma.iife.js",
-        "test": "node test/smoke.mjs",
-        "prepublishOnly": "npm run build && npm test"
+        "build": "node build.mjs",
+        "test": "node test/smoke.mjs && node --test test/*.test.mjs && tsc --noEmit --strict --module nodenext test/types.ts",
+        "test:browser": "npm run build && node test/browser.mjs",
+        "prepack": "npm run build && npm test"
     },
     "sideEffects": false,
     "unpkg": "dist/copy-to-figma.iife.js",
@@ -45,6 +49,9 @@
     },
     "homepage": "https://github.com/jinero-online/copy-to-figma#readme",
     "devDependencies": {
-        "esbuild": "^0.24.0"
-    }
+        "esbuild": "^0.24.0",
+        "playwright-core": "^1.56.1",
+        "typescript": "^5.8.3"
+    },
+    "types": "./src/index.d.ts"
 }

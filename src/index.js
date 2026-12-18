@@ -15,6 +15,11 @@
  * also run in Node for tests. Only the copy* helpers touch navigator.clipboard.
  */
 
+import { copySvgToClipboard } from './clipboard.js';
+import { gradient, parseHex, opacity } from './gradients.js';
+export { copySvgToClipboard };
+export { snapshotToSvg, copySnapshotToClipboard } from './snapshot.js';
+
 const UI_FONT = 'Inter, -apple-system, system-ui, sans-serif';
 const INK = '#1B1B1B';
 const MUTED = '#7A7A7A';
@@ -33,9 +38,9 @@ function hexRgb(h) {
     return [parseInt(h.slice(0, 2), 16), parseInt(h.slice(2, 4), 16), parseInt(h.slice(4, 6), 16)];
 }
 
-function contrastInk(hex) {
+function contrastInk(hex, alpha) {
     const [r, g, b] = hexRgb(hex);
-    return (0.299 * r + 0.587 * g + 0.114 * b) > 150 ? INK : '#FFFFFF';
+    return (0.299 * r + 0.587 * g + 0.114 * b) * alpha + 255 * (1 - alpha) > 150 ? INK : '#FFFFFF';
 }
 
 function luminance(hex) {
@@ -84,19 +89,19 @@ export function buildColorsSvg(groups) {
     let y = PAD, count = 0;
 
     for (const g of (groups || [])) {
-        const items = (g.items || []).filter((it) => it && it.hex);
+        const items = (g?.items || []).map(it => ({ it, paint: parseHex(it?.hex) })).filter(row => row.paint);
         if (!items.length) continue;
-        parts.push(`<text x="${PAD}" y="${y + 16}" font-family="${UI_FONT}" font-size="16" font-weight="600" fill="${INK}">${esc(g.label)} (${items.length})</text>`);
+        parts.push(`<text x="${PAD}" y="${y + 16}" font-family="${UI_FONT}" font-size="16" font-weight="600" fill="${INK}">${esc(g.label ?? 'Colors')} (${items.length})</text>`);
         y += HEADER_H;
         const rowY = y;
-        items.forEach((it, k) => {
+        items.forEach(({ it, paint }, k) => {
             const col = k % COLS, row = Math.floor(k / COLS);
             const sx = PAD + col * (W + GAPX), sy = rowY + row * (H + GAPY);
-            const hex = ('#' + String(it.hex).replace('#', '')).toUpperCase();
-            const tc = contrastInk(hex);
+            const hex = paint.label;
+            const tc = contrastInk(paint.color, paint.alpha);
             const name = it.label && String(it.label).toUpperCase() !== hex ? it.label : null;
             const cx = sx + W / 2;
-            parts.push(`<rect x="${sx}" y="${sy}" width="${W}" height="${H}" rx="10" fill="${hex}"/>`);
+            parts.push(`<rect x="${sx}" y="${sy}" width="${W}" height="${H}" rx="10" fill="${paint.color}"${opacity(paint.alpha, 'fill-opacity')}/>`);
             if (name) {
                 parts.push(`<text x="${cx}" y="${sy + H / 2 - 2}" font-family="${UI_FONT}" font-size="13" font-weight="600" text-anchor="middle" fill="${tc}">${esc(hex)}</text>`);
                 parts.push(`<text x="${cx}" y="${sy + H / 2 + 16}" font-family="${UI_FONT}" font-size="11" text-anchor="middle" fill="${tc}">${esc(name)}</text>`);
@@ -111,6 +116,24 @@ export function buildColorsSvg(groups) {
 
     const frameH = Math.max(y - SECTION_GAP + PAD, PAD * 2);
     return { svg: frame(frameW, frameH, parts.join('')), count };
+}
+
+export function buildGradientsSvg(items) {
+    const cards = [], width = 250, height = 110;
+    for (const item of items || []) {
+        const id = 'ctf-gradient-' + cards.length;
+        const x = 32 + (cards.length % 3) * 266;
+        const y = 78 + Math.floor(cards.length / 3) * 156;
+        const def = gradient(item, id, { left: x, top: y, width, height });
+        if (def) cards.push({ x, y, id, def, label: item.label || (item.type === 'radial' ? 'Radial' : 'Linear') });
+    }
+    const parts = [title('Gradients'), '<defs>', ...cards.map(card => card.def), '</defs>'];
+    cards.forEach(({ x, y, id, label }) => {
+        parts.push(`<rect x="${x}" y="${y}" width="${width}" height="${height}" rx="10" fill="url(#${id})"/>`);
+        parts.push(`<text x="${x}" y="${y + 130}" font-family="${UI_FONT}" font-size="13" fill="${INK}">${esc(label)}</text>`);
+    });
+    const frameWidth = 48 + Math.max(1, Math.min(3, cards.length)) * 266;
+    return { svg: frame(frameWidth, 86 + Math.ceil(cards.length / 3) * 156, parts.join('')), count: cards.length };
 }
 
 // ── Typography ───────────────────────────────────────────────────────────────
@@ -151,7 +174,8 @@ export function buildTypographySvg(styles) {
             py += 15;
         }
 
-        const color = (s.color && /^#/.test(s.color) && luminance(s.color) < 0.78) ? s.color : INK;
+        const paint = parseHex(s.color);
+        const color = paint && luminance(paint.color) < 0.78 ? paint.label : INK;
         const maxChars = Math.max(6, Math.floor((CARDW - 40) / (disp * 0.56)));
         let sample = (s.sample || 'The quick brown fox').replace(/\s+/g, ' ').trim();
         if (sample.length > maxChars) sample = sample.slice(0, maxChars - 1) + '…';
@@ -195,7 +219,7 @@ export function buildFontsSvg(items) {
  * items: [{ label, px }]
  */
 export function buildSpacingSvg(items) {
-    items = (items || []).filter((it) => it && Number.isFinite(it.px));
+    items = (items || []).filter((it) => it && Number.isFinite(it.px) && it.px >= 0);
     const PAD = 32, ROW_H = 34, LABELW = 96, BARH = 20, TITLE_H = 46, MAXBAR = 560;
     const maxPx = Math.max(...items.map((i) => i.px), 1);
     const scale = Math.min(1, MAXBAR / maxPx);
@@ -205,7 +229,7 @@ export function buildSpacingSvg(items) {
     for (const it of items) {
         const w = Math.max(2, it.px * scale);
         const cy = y + ROW_H / 2;
-        parts.push(`<text x="${PAD}" y="${cy + 4}" font-family="${UI_FONT}" font-size="13" font-weight="600" fill="${INK}">${esc(it.label)}</text>`);
+        parts.push(`<text x="${PAD}" y="${cy + 4}" font-family="${UI_FONT}" font-size="13" font-weight="600" fill="${INK}">${esc(it.label ?? '')}</text>`);
         parts.push(`<rect x="${PAD + LABELW}" y="${cy - BARH / 2}" width="${w}" height="${BARH}" rx="4" fill="#6366F1"/>`);
         parts.push(`<text x="${PAD + LABELW + w + 10}" y="${cy + 4}" font-family="${UI_FONT}" font-size="12" fill="${MUTED}">${esc(Math.round(it.px) + 'px')}</text>`);
         y += ROW_H;
@@ -220,7 +244,7 @@ export function buildSpacingSvg(items) {
  * values: [px, …]
  */
 export function buildRadiusSvg(values) {
-    values = (values || []).map((v) => num(v, NaN)).filter((v) => Number.isFinite(v));
+    values = (values || []).map((v) => num(v, NaN)).filter((v) => Number.isFinite(v) && v >= 0);
     const PAD = 32, TITLE_H = 46, SZ = 88, GAP = 22, LABEL_H = 26, PER_ROW = 6;
     const cols = Math.max(1, Math.min(values.length, PER_ROW));
     const frameW = PAD * 2 + cols * SZ + (cols - 1) * GAP;
@@ -316,21 +340,32 @@ export function buildButtonsSvg(buttons) {
 
 // Re-embed an icon's own <svg> as a positioned nested svg. Keeps the original
 // viewBox (or synthesizes one from width/height) so scaling is automatic.
-function inlineIcon(svg, x, y, size) {
-    let s = String(svg)
-        .replace(/<\?xml[\s\S]*?\?>/g, '')
-        .replace(/<!DOCTYPE[\s\S]*?>/gi, '')
-        .trim();
-    const m = s.match(/<svg\b[^>]*>/i);
-    if (!m) return '';
-    let open = m[0].replace(/\s(?:x|y|width|height)="[^"]*"/gi, '');
-    if (!/viewBox=/i.test(open)) {
-        const w = m[0].match(/width="?([\d.]+)/i);
-        const h = m[0].match(/height="?([\d.]+)/i);
-        if (w && h) open = open.replace('<svg', `<svg viewBox="0 0 ${w[1]} ${h[1]}"`);
-    }
-    open = open.replace('<svg', `<svg x="${x}" y="${y}" width="${size}" height="${size}"`);
-    return open + s.slice(m.index + m[0].length);
+function inlineIcon(svg, index) {
+    const s = String(svg).replace(/<!--[\s\S]*?-->/g, '').replace(/<\?xml[\s\S]*?\?>/gi, '').replace(/<!DOCTYPE[\s\S]*?>/gi, '').trim();
+    const m = s.match(/^<svg(?=\s|>)([^>]*?)>([\s\S]*)<\/svg\s*>$/i);
+    if (!m) return null;
+    let width, height;
+    let attrs = m[1].replace(/\s(x|y|width|height)\s*=\s*(["'])(.*?)\2/gi, (_, key, quote, value) => {
+        const length = /^\d*\.?\d+(px)?$/i.test(value) ? parseFloat(value) : 0;
+        if (key.toLowerCase() === 'width') width = length;
+        if (key.toLowerCase() === 'height') height = length;
+        return '';
+    });
+    if (!/\sviewBox\s*=/i.test(attrs) && width && height) attrs += ' viewBox="0 0 ' + width + ' ' + height + '"';
+
+    // Local fragment references otherwise resolve to the first icon in the grid.
+    // Scope only IDs declared in this icon, leaving hex fills and links intact.
+    const prefix = 'ctf-icon-' + index + '-';
+    const ids = new Set();
+    let body = (attrs + '>' + m[2] + '</svg>').replace(/(\sid\s*=\s*)(["'])([^"']+)\2/g, (_, key, q, id) => {
+        ids.add(id);
+        return key + q + prefix + id + q;
+    });
+    body = body.replace(/url\(\s*(['"]?)#([^'"\s)]+)\1\s*\)/gi,
+        (all, q, id) => ids.has(id) ? 'url(#' + prefix + id + ')' : all);
+    body = body.replace(/(\s(?:xlink:)?href\s*=\s*)(["'])#([^"']+)\2/gi,
+        (all, key, q, id) => ids.has(id) ? key + q + '#' + prefix + id + q : all);
+    return body;
 }
 
 /**
@@ -339,7 +374,8 @@ function inlineIcon(svg, x, y, size) {
  * items: [{ name, svg }] (raw SVG markup each)
  */
 export function buildIconsSvg(items) {
-    items = (items || []).filter((it) => it && it.svg);
+    items = (items || []).map((item, i) => ({ name: item?.name, body: inlineIcon(item?.svg, i) }))
+        .filter(item => item.body);
     const PAD = 32, CELL = 104, ICON = 56, LABEL_H = 24, GAP = 14, PER_ROW = 8, TITLE_H = 46;
     const cols = Math.max(1, Math.min(items.length, PER_ROW));
     const frameW = PAD * 2 + cols * CELL + (cols - 1) * GAP;
@@ -349,8 +385,7 @@ export function buildIconsSvg(items) {
         const col = i % PER_ROW, row = Math.floor(i / PER_ROW);
         const x = PAD + col * (CELL + GAP);
         const y = PAD + TITLE_H + row * (CELL + LABEL_H + GAP);
-        const inner = inlineIcon(it.svg, x + (CELL - ICON) / 2, y + (CELL - ICON) / 2 - 6, ICON);
-        if (!inner) return;
+        const inner = `<svg x="${x + (CELL - ICON) / 2}" y="${y + (CELL - ICON) / 2 - 6}" width="${ICON}" height="${ICON}"${it.body}`;
         parts.push(`<rect x="${x}" y="${y}" width="${CELL}" height="${CELL}" rx="12" fill="#F7F7F8"/>`);
         parts.push(inner);
         let label = String(it.name || '').trim();
@@ -362,7 +397,7 @@ export function buildIconsSvg(items) {
     });
     const rows = Math.ceil(items.length / PER_ROW);
     const frameH = PAD * 2 + TITLE_H + rows * (CELL + LABEL_H + GAP) - GAP;
-    const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${frameW}" height="${frameH}" viewBox="0 0 ${frameW} ${frameH}" color="${INK}" style="color:${INK}">`
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${frameW}" height="${frameH}" viewBox="0 0 ${frameW} ${frameH}" xmlns:xlink="http://www.w3.org/1999/xlink" color="${INK}" style="color:${INK}">`
         + `<rect width="${frameW}" height="${frameH}" rx="16" fill="#FFFFFF"/>${parts.join('')}</svg>`;
     return { svg, count };
 }
@@ -378,15 +413,20 @@ function stripBoard(svg) {
 
 /**
  * Compose any combination of sections into ONE board.
- * sections: { colors?, typography?, fonts?, spacing?, radius?, shadows?, buttons?, icons? }
+ * sections: { colors?, gradients?, typography?, fonts?, spacing?, radius?, shadows?, buttons?, icons? }
  * (each in its builder's input format)
  * @returns {{ svg: string, count: number }}
  */
-export function buildStyleguideSvg({ colors, typography, fonts, spacing, radius, shadows, buttons, icons } = {}) {
+export function buildStyleguideSvg({ colors, gradients, typography, fonts, spacing, radius, shadows, buttons, icons } = {}) {
     const boards = [];
     let count = 0;
-    const add = (r, label = null) => { boards.push({ label, ...stripBoard(r.svg) }); count += r.count; };
+    const add = (r, label = null) => {
+        if (!r.count) return;
+        boards.push({ label, ...stripBoard(r.svg) });
+        count += r.count;
+    };
     if (colors && colors.length) add(buildColorsSvg(colors), 'Color tokens');
+    if (gradients?.length) add(buildGradientsSvg(gradients));
     if (typography && typography.length) add(buildTypographySvg(typography));
     if (fonts && fonts.length) add(buildFontsSvg(fonts));
     if (spacing && spacing.length) add(buildSpacingSvg(spacing));
@@ -408,21 +448,20 @@ export function buildStyleguideSvg({ colors, typography, fonts, spacing, radius,
         y += b.h + GAP;
         maxW = Math.max(maxW, b.w + PAD * 2);
     }
-    const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${maxW}" height="${y - GAP + PAD}" viewBox="0 0 ${maxW} ${y - GAP + PAD}" color="${INK}" style="color:${INK}">`
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${maxW}" height="${y - GAP + PAD}" viewBox="0 0 ${maxW} ${y - GAP + PAD}" xmlns:xlink="http://www.w3.org/1999/xlink" color="${INK}" style="color:${INK}">`
         + `<rect width="${maxW}" height="${y - GAP + PAD}" fill="#F4F4F5"/>${parts.join('')}</svg>`;
     return { svg, count };
 }
 
 // ── Clipboard helpers ────────────────────────────────────────────────────────
 
-async function copySvg(build) {
-    const { svg, count } = build;
-    if (!count || !svg) return 0;
-    await navigator.clipboard.writeText(svg);
-    return count;
-}
-
-export const copyColorsToClipboard = (groups) => copySvg(buildColorsSvg(groups));
-export const copyTypographyToClipboard = (styles) => copySvg(buildTypographySvg(styles));
-export const copyIconsToClipboard = (items) => copySvg(buildIconsSvg(items));
-export const copyStyleguideToClipboard = (sections) => copySvg(buildStyleguideSvg(sections));
+export const copyColorsToClipboard = (input) => copySvgToClipboard(buildColorsSvg(input));
+export const copyGradientsToClipboard = (input) => copySvgToClipboard(buildGradientsSvg(input));
+export const copyTypographyToClipboard = (input) => copySvgToClipboard(buildTypographySvg(input));
+export const copyFontsToClipboard = (input) => copySvgToClipboard(buildFontsSvg(input));
+export const copySpacingToClipboard = (input) => copySvgToClipboard(buildSpacingSvg(input));
+export const copyRadiusToClipboard = (input) => copySvgToClipboard(buildRadiusSvg(input));
+export const copyShadowsToClipboard = (input) => copySvgToClipboard(buildShadowsSvg(input));
+export const copyButtonsToClipboard = (input) => copySvgToClipboard(buildButtonsSvg(input));
+export const copyIconsToClipboard = (input) => copySvgToClipboard(buildIconsSvg(input));
+export const copyStyleguideToClipboard = (input) => copySvgToClipboard(buildStyleguideSvg(input));
